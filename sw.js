@@ -2,7 +2,7 @@
 // 現場日報 Service Worker
 // 更新時は CACHE_VERSION を必ず上げること
 // ============================================
-const CACHE_VERSION = 'nippo-v2';
+const CACHE_VERSION = 'nippo-v3';
 
 const APP_SHELL = [
   './',

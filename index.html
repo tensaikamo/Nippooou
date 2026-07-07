@@ -166,9 +166,22 @@ input,select,textarea,button{font-family:inherit;font-size:16px;}
 .cal-cell.today{border-color:var(--ac);color:var(--tx);font-weight:800;}
 .cal-cell.has{background:var(--adim);color:var(--tx);font-weight:700;}
 .cal-cell.sel{background:var(--ac);color:#1a1a1a;font-weight:800;border-color:var(--ac);}
-.cal-cell .cal-dot{width:5px;height:5px;border-radius:50%;background:var(--ac);position:absolute;bottom:6px;}
-.cal-cell.has .cal-dot{background:var(--ac);}
-.cal-cell.sel .cal-dot{background:#1a1a1a;}
+.cal-cell .cal-dot{position:absolute;top:3px;right:4px;font-size:.5rem;line-height:1;color:#16a34a;font-weight:900;}
+.cal-cell.has{background:rgba(34,197,94,.12);color:var(--tx);font-weight:700;}
+.cal-cell.has .cal-dot{color:#16a34a;}
+.cal-cell.sel .cal-dot{color:#1a1a1a;}
+.cal-cell .cal-hrs{position:absolute;bottom:2px;left:0;right:0;text-align:center;font-size:.56rem;line-height:1;font-weight:800;color:#16a34a;}
+.cal-cell.wh{justify-content:flex-start;padding-top:18%;}
+.cal-cell.sel .cal-hrs{color:#1a1a1a;}
+.cal-legend{display:flex;align-items:center;gap:6px;justify-content:center;font-size:.7rem;color:var(--mt);margin-top:8px;}
+.cal-legend .lg-check{color:#16a34a;font-weight:900;}
+.cal-pop{position:fixed;z-index:400;background:#1f2430;color:#f2f4f8;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:11px 14px;min-width:160px;max-width:76vw;box-shadow:0 10px 30px rgba(0,0,0,.45);opacity:0;transform:translateY(4px) scale(.97);pointer-events:none;transition:opacity .14s,transform .14s;font-size:.8rem;line-height:1.7;}
+.cal-pop.show{opacity:1;transform:translateY(0) scale(1);}
+.cal-pop .cp-date{font-weight:800;font-size:.86rem;margin-bottom:5px;color:#fff;}
+.cal-pop .cp-row{display:flex;gap:7px;}
+.cal-pop .cp-k{color:#9aa3b2;min-width:3.2em;flex-shrink:0;}
+.cal-pop .cp-v{color:#eef1f6;font-weight:600;}
+.cal-pop .cp-empty{color:#9aa3b2;}
 .cal-hint{text-align:center;font-size:.68rem;color:var(--mt);margin-top:12px;}
 
 .sc{padding:16px 14px calc(22px + var(--sb));}
@@ -214,6 +227,10 @@ input,select,textarea,button{font-family:inherit;font-size:16px;}
   font-size:.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;
 }
 .ec-date{flex:1;font-size:.92rem;font-weight:700;}
+.ec-status{font-size:.68rem;font-weight:800;padding:3px 9px;border-radius:20px;white-space:nowrap;letter-spacing:.02em;}
+.ec-status.saved{background:rgba(34,197,94,.16);color:#16a34a;}
+.ec-status.dirty{background:rgba(245,158,11,.18);color:#d97706;}
+.ec-status.new{background:var(--adim);color:var(--mt);}
 .ec-del{
   min-width:34px;min-height:34px;background:none;border:none;color:var(--mt);
   font-size:1.05rem;cursor:pointer;border-radius:8px;transition:color .15s,background .15s;
@@ -468,8 +485,11 @@ select{
           <div class="cal-dowcell sun">日</div><div class="cal-dowcell">月</div><div class="cal-dowcell">火</div><div class="cal-dowcell">水</div><div class="cal-dowcell">木</div><div class="cal-dowcell">金</div><div class="cal-dowcell sat">土</div>
         </div>
         <div class="cal-grid" id="cal-days"></div>
-        <div class="cal-hint">日付をタップして入力・編集</div>
+        <div class="cal-legend"><span class="lg-check">✓</span><span>保存済みの日　／　タップで編集・長押しで内容確認</span></div>
       </div>
+
+      <!-- 長押しプレビュー吹き出し -->
+      <div class="cal-pop" id="cal-pop"></div>
 
       <div class="banner" id="today-banner">
         <span class="bic">📝</span>
@@ -589,7 +609,7 @@ select{
 
 <script>
 'use strict';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 /* ============ HTML escape（記号でレイアウトが壊れる問題の対策）============ */
 function esc(s){
@@ -770,6 +790,7 @@ function refreshTodayBanner(){
 
 /* ============ TABS ============ */
 function switchTab(t){
+  if(t!=='report' && typeof saveCurrentEditorSilently==='function') saveCurrentEditorSilently();
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.tb').forEach(b=>b.classList.remove('active'));
   $('page-'+t).classList.add('active');
@@ -877,6 +898,12 @@ function renderCalendar(){
   const daysInMonth=new Date(calY,calM+1,0).getDate();
   const todayStr=today();
   const savedSet=new Set(STATE.reports.map(r=>r.dateVal));
+  // 各日の稼働時間を集計
+  const hrsByDate={};
+  STATE.reports.forEach(r=>{
+    const h=Math.max(t2h(r.endRaw||r.end)-t2h(r.startRaw||r.start),0);
+    hrsByDate[r.dateVal]=(hrsByDate[r.dateVal]||0)+h;
+  });
 
   const grid=$('cal-days');
   grid.innerHTML='';
@@ -893,11 +920,55 @@ function renderCalendar(){
     if(ds===selDate) cell.classList.add('sel');
     cell.dataset.date=ds;
     const num=document.createElement('span'); num.textContent=d; cell.appendChild(num);
-    if(savedSet.has(ds)){const dot=document.createElement('span');dot.className='cal-dot';cell.appendChild(dot);}
-    cell.addEventListener('click',()=>onCalTap(ds));
+    if(savedSet.has(ds)){
+      const dot=document.createElement('span');dot.className='cal-dot';dot.textContent='✓';cell.appendChild(dot);
+      const h=hrsByDate[ds]||0;
+      if(h>0){cell.classList.add('wh');const hl=document.createElement('span');hl.className='cal-hrs';hl.textContent=(Number.isInteger(h)?h:h.toFixed(1))+'h';cell.appendChild(hl);}
+    }
+    cell.addEventListener('click',()=>{ if(cell._lp){cell._lp=false;return;} onCalTap(ds); });
+    attachLongPress(cell,ds);
     grid.appendChild(cell);
   }
 }
+
+/* 長押しで内容プレビュー */
+function attachLongPress(cell,ds){
+  let timer=null;
+  const start=(x,y)=>{ timer=setTimeout(()=>{ cell._lp=true; haptic(); showCalPop(ds,x,y); },450); };
+  const clear=()=>{ if(timer){clearTimeout(timer);timer=null;} };
+  cell.addEventListener('touchstart',e=>{const t=e.touches[0];start(t.clientX,t.clientY);},{passive:true});
+  cell.addEventListener('touchend',()=>{clear();hideCalPop();});
+  cell.addEventListener('touchmove',()=>{clear();},{passive:true});
+  cell.addEventListener('touchcancel',()=>{clear();hideCalPop();});
+  // PC確認用
+  cell.addEventListener('mousedown',e=>start(e.clientX,e.clientY));
+  cell.addEventListener('mouseup',()=>{clear();hideCalPop();});
+  cell.addEventListener('mouseleave',()=>{clear();hideCalPop();});
+}
+function showCalPop(ds,x,y){
+  const r=STATE.reports.find(e=>e.dateVal===ds);
+  const pop=$('cal-pop');
+  const d=new Date(ds+'T00:00:00');
+  const dateLbl=`${d.getMonth()+1}/${d.getDate()}（${WEEKDAYS[d.getDay()]}）`;
+  if(!r){
+    pop.innerHTML=`<div class="cp-date">${dateLbl}</div><div class="cp-empty">まだ入力がありません</div>`;
+  }else{
+    const h=Math.max(t2h(r.endRaw||r.end)-t2h(r.startRaw||r.start),0);
+    const hLbl=(Number.isInteger(h)?h:h.toFixed(1))+'h';
+    pop.innerHTML=`<div class="cp-date">${dateLbl}　<span style="color:#4ade80">${esc(hLbl)}</span></div>`+
+      `<div class="cp-row"><span class="cp-k">現場</span><span class="cp-v">${esc(r.loc||'—')}</span></div>`+
+      `<div class="cp-row"><span class="cp-k">時間</span><span class="cp-v">${esc(r.start||'')}–${esc(r.end||'')}</span></div>`+
+      `<div class="cp-row"><span class="cp-k">作業</span><span class="cp-v">${esc(r.works||'—')}</span></div>`+
+      (r.worker?`<div class="cp-row"><span class="cp-k">担当</span><span class="cp-v">${esc(r.worker)}</span></div>`:'');
+  }
+  // いったん表示して寸法を測り、画面内に収める
+  pop.style.left='0px'; pop.style.top='0px'; pop.classList.add('show');
+  const pw=pop.offsetWidth, ph=pop.offsetHeight, vw=window.innerWidth, vh=window.innerHeight;
+  let left=x-pw/2; left=Math.max(8,Math.min(left,vw-pw-8));
+  let top=y-ph-12; if(top<8) top=y+16; // 上に出せなければ下に
+  pop.style.left=left+'px'; pop.style.top=top+'px';
+}
+function hideCalPop(){ $('cal-pop').classList.remove('show'); }
 
 function changeCal(delta){
   calM+=delta;
@@ -909,6 +980,7 @@ $('cal-prev').addEventListener('click',()=>changeCal(-1));
 $('cal-next').addEventListener('click',()=>changeCal(1));
 
 function onCalTap(ds){
+  saveCurrentEditorSilently(); // 別の日に移る前に書きかけを保存
   selDate=ds;
   haptic();
   // 入力エリアを置き換え（その日1枚だけ）
@@ -922,7 +994,51 @@ function onCalTap(ds){
   toast(existing?'この日を編集':'新規入力');
 }
 
+/* 書きかけを静かに保存（現場か作業内容が入っている日だけ／通知や検証なし） */
+function saveCurrentEditorSilently(){
+  const cards=document.querySelectorAll('.ec');
+  let changed=false;
+  for(const card of cards){
+    const id=card.id.replace('ec-','');
+    const de=$('ed-'+id); if(!de) continue;
+    const dateVal=de.value; if(!dateVal) continue;
+    const locs=[...card.querySelectorAll(`#el-${id} .chip.sel`)].map(c=>c.dataset.val);
+    const locC=($('elc-'+id)?.value||'').trim(); if(locC) locs.push(locC);
+    const works=[...card.querySelectorAll(`#ewrk-${id} .wtag.sel`)].map(c=>c.dataset.val);
+    // 現場も作業も空なら、まだ中身が無い日とみなして保存しない
+    if(!locs.length && !works.length) continue;
+    const startRaw=$('es-'+id)?.value||'', endRaw=$('ee-'+id)?.value||'';
+    const wEl=card.querySelector(`#ew-${id} .chip.sel`);
+    const weather=wEl?wEl.dataset.val:'晴れ';
+    const wkrs=[...card.querySelectorAll(`#ewk-${id} .chip.sel`)].map(c=>c.dataset.val);
+    const wkrC=($('ewkc-'+id)?.value||'').trim(); if(wkrC) wkrs.push(wkrC);
+    const worker=wkrs.join('・')||STATE.settings.name||'担当';
+    const d=new Date(dateVal+'T00:00:00');
+    const ne={dateVal,dateStr:`${d.getMonth()+1}/${d.getDate()}`,loc:locs.join('、'),
+      start:fmtTime(startRaw),end:fmtTime(endRaw),startRaw,endRaw,weather,worker,works:works.join('、')};
+    const i=STATE.reports.findIndex(e=>e.dateVal===ne.dateVal);
+    if(i>=0) STATE.reports[i]=ne; else STATE.reports.push(ne);
+    changed=true;
+  }
+  if(changed) saveReports().then(()=>{},()=>{});
+  return changed;
+}
+
 function updateBadge(){$('cnt-badge').textContent=document.querySelectorAll('.ec').length+'件';}
+
+/* 保存状態バッジ */
+function setEntryStatus(id,state){
+  const el=$('ecs-'+id); if(!el) return;
+  el.classList.remove('saved','dirty','new');
+  el.classList.add(state);
+  el.textContent = state==='saved' ? '✓ 保存済み' : state==='dirty' ? '● 未保存' : '新規';
+}
+function markAllEntriesSaved(){
+  document.querySelectorAll('.ec').forEach(card=>{
+    const id=card.id.replace('ec-','');
+    setEntryStatus(id,'saved');
+  });
+}
 
 function addEntry(prefill){
   eCount++; const id=eCount;
@@ -941,6 +1057,7 @@ function addEntry(prefill){
 <div class="ec-top">
   <div class="ec-num">${id}</div>
   <div class="ec-date" id="edd-${id}">${fmtDate(dateV)}</div>
+  <span class="ec-status" id="ecs-${id}"></span>
   <button class="ec-del" type="button" aria-label="削除">✕</button>
 </div>
 <div class="ec-body">
@@ -994,6 +1111,11 @@ function addEntry(prefill){
 
   $('entries').appendChild(div);
   updateBadge();
+  // 保存状態バッジの初期化＋編集検知
+  const savedNow=STATE.reports.some(r=>r.dateVal===dateV);
+  setEntryStatus(id, savedNow?'saved':'new');
+  div.addEventListener('input',()=>setEntryStatus(id,'dirty'));
+  div.addEventListener('click',e=>{ if(e.target.closest('.chip,.wtag')) setEntryStatus(id,'dirty'); });
 
   if(prefill) applyPrefill(id,prefill,locs,works);
 }
@@ -1096,6 +1218,7 @@ function generate(){
   const cb=$('cbtn'); cb.classList.remove('done'); cb.innerHTML='📋 LINEにコピー';
   refreshTodayBanner();
   renderCalendar();
+  markAllEntriesSaved();
   toast('保存しました ✓'); haptic();
 }
 
