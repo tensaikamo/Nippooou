@@ -1,6 +1,6 @@
 {
-  "name": "現場日報",
-  "short_name": "日報",
+  "name": "NIPPO CORE｜現場日報",
+  "short_name": "NIPPO CORE",
   "description": "職人のための最速日報アプリ。タップで日報を作成してLINEに送るだけ。給与も自動計算。",
   "lang": "ja",
   "dir": "ltr",
@@ -8,8 +8,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#121212",
-  "theme_color": "#121212",
+  "background_color": "#05070d",
+  "theme_color": "#05070d",
   "categories": ["productivity", "business", "utilities"],
   "icons": [
     {
